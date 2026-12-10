@@ -455,6 +455,7 @@ const SNAPSHOT={"retail":[],"wedding":[],"asOf":null};
 const CONFIG={
   DEFAULT_SHEET_LINK:"https://docs.google.com/spreadsheets/d/15yhsnzcH2Ogl0aW-W7RDFmV6XwtTs2AFaUNeXjJMa7M/edit?usp=sharing",
   RETAIL_GID:"",WEDDING_GID:"",   // optional: numeric gid from the sheet URL (#gid=123) so the Sheet page can open each tab directly
+  TARGET_SAVE_URL:"",            // paste the Apps Script web app URL (ends in /exec) between the quotes
   RETAIL_TAB:"RETAIL_DAR",
   WEDDING_TAB:"WEDDING_DAR",
   AUTO_REFRESH_MINUTES:5,
@@ -1344,7 +1345,7 @@ async function tgFromSheet(id){try{const rows=gvToObjs(await jsonp(id,"TARGETS")
     if(!d||!BR.includes(b)||!/retail|wedding/i.test(dp)||!v)return;const k=/wed/i.test(dp)?"wedding":"retail";(sh[k][b]=sh[k][b]||{})[d]=v;n++});
   return n?sh:null}catch(e){return null}}
 function tgApplyShared(sh){if(!sh)return"";let dirty=false;try{dirty=!!localStorage.getItem(TG_DIRTY)}catch(e){}
-  if(dirty&&tgSig(sh)!==tgSig(TG))return'This browser has target changes that others cannot see yet. Use <b>Targets → Set targets → Export CSV</b> and import it into the sheet\'s <b>TARGETS</b> tab. <button onclick="try{localStorage.removeItem(TG_DIRTY)}catch(e){};loadLive()">Discard mine, use the sheet</button>';
+  if(dirty&&tgSig(sh)!==tgSig(TG))return'This browser has target changes that others cannot see yet. Press <b>Targets → Set targets → Save for everyone</b>. <button onclick="try{localStorage.removeItem(TG_DIRTY)}catch(e){};loadLive()">Discard mine, use the sheet</button>';
   TG=sh;try{localStorage.removeItem(TG_DIRTY);localStorage.setItem(TG_KEY,JSON.stringify(TG))}catch(e){}return""}
 const tgAny=()=>["retail","wedding"].some(k=>Object.values(TG[k]||{}).some(o=>Object.keys(o).length));
 const tgGet=(k,b,d)=>{const v=TG[k]&&TG[k][b]&&TG[k][b][d];return v>0?v:0};
@@ -1518,13 +1519,13 @@ function vTgSet(){
   const p=parseISO(ST.tm),n=monthEnd(p.y,p.m),days=eachDay(ST.tm,isoOf(p.y,p.m,n)),T=todayISO(),depts=tgDeptList(),sel=ST.tedept||"both";
   let h=`<div class="tgbar"><button class="navb" data-tm="-1" aria-label="Previous month">‹</button><span class="mn">${MONF[p.m]} ${p.y}</span><button class="navb" data-tm="1" aria-label="Next month">›</button>`+
    `<span class="seg" id="teSeg">${[["both","Retail + Wedding"],["retail","Retail only"],["wedding","Wedding only"]].map(([k,l])=>`<button data-te="${k}" class="${sel===k?"on":""}">${l}</button>`).join("")}</span><span class="sp" style="flex:1"></span>`+
-   `<button data-tgact="copyprev" title="Copy last month's daily targets into this month">Copy previous month</button><button data-tgact="clearmonth">Clear month</button><button data-tgact="exportjson">Export JSON</button><button data-tgact="exportcsv">Export CSV</button><label class="btn" style="margin:0">Import<input type="file" id="tgImp" accept=".json,.csv" style="display:none"></label></div>`;
+   `<button class="primary" data-tgact="publish">Save for everyone</button><button data-tgact="copyprev" title="Copy last month's daily targets into this month">Copy previous month</button><button data-tgact="clearmonth">Clear month</button><button data-tgact="exportjson">Export JSON</button><button data-tgact="exportcsv">Export CSV</button><label class="btn" style="margin:0">Import<input type="file" id="tgImp" accept=".json,.csv" style="display:none"></label></div>`;
   h+=`<div class="kpis k4" style="grid-template-columns:repeat(3,1fr);margin-bottom:16px">`+
    [["tgS-retail","Retail · month target","Sum of every daily retail target"],["tgS-wedding","Wedding · month target","Sum of every daily wedding target"],["tgS-all","MOCCA overall · month target","Retail + wedding, all branches"]].map(([id,l,c])=>`<div class="kpi"><div class="l">${l}</div><div class="v" id="${id}">—</div><div class="c">${c}</div></div>`).join("")+`</div>`;
   h+=tgModeBar();
   h+=ST.tmode==="daily"?tgDailyPanel():tgMonthlyPanel();
   depts.forEach(k=>{h+=tgGridHtml(k,days,p,T)});
-  h+=`<p class="note">Saved automatically in this browser. Use <b>Export JSON</b> to back up or move targets to another computer, and <b>Import</b> to load them. Weeks run Monday–Sunday; a week that spans two months is split at the month boundary in this grid, but is added up whole in the Achievement view.</p>`;
+  h+=`<p class="note">Press <b>Save for everyone</b> after any change. Use <b>Export JSON</b> to back up or move targets to another computer, and <b>Import</b> to load them. Weeks run Monday–Sunday; a week that spans two months is split at the month boundary in this grid, but is added up whole in the Achievement view.</p>`;
   after.push(tgUpdateTotals);after.push(tgMtPreview);after.push(tgDqPreview);return h}
 
 function tgGridHtml(dept,days,p,T){const dn=dept==="retail"?"Retail":"Wedding";let rows="",grp=[],wk=0;
@@ -1580,6 +1581,7 @@ function tgDl(name,text,type){const a=document.createElement("a");a.href=URL.cre
 function tgFill(dept,b,val,scope){const p=parseISO(ST.tm);let c=0;eachDay(ST.tm,isoOf(p.y,p.m,monthEnd(p.y,p.m))).forEach(d=>{if(scope==="sixd"&&dowMon(d)===6)return;if(scope==="empty"&&tgGet(dept,b,d))return;tgSet(dept,b,d,val);c++});return c}
 function tgAction(a,btn){
   const depts=tgDeptList(),p=parseISO(ST.tm),days=eachDay(ST.tm,isoOf(p.y,p.m,monthEnd(p.y,p.m))),scope=($("#qfScope")||{}).value||"all";
+  if(a==="publish"){tgPublish(btn);return}
   if(a==="dqapply"){let n=0;["retail","wedding"].forEach(k=>BR.forEach(b=>{const el=document.querySelector(`[data-dq="${k}|${b}"]`),v=tgNum(el&&el.value);if(v){tgFill(k,b,v,scope);n++}}));
     if(!n){notice("err","Type a daily target in at least one box first.");return}tgSave();render();notice("ok",`Daily targets applied for ${n} branch/department entr${n>1?"ies":"y"} across ${MONF[p.m]}.`)}
   else if(a==="dqcopy"){const r=tgNum($("#dqAllR").value),w=tgNum($("#dqAllW").value);if(!r&&!w){notice("err","Enter an amount in a “same for all” box first.");return}
@@ -1596,6 +1598,15 @@ function tgAction(a,btn){
   else if(a==="mtpreset"){const sd=MONTHLY_SEED[ST.tm.slice(0,7)];if(!sd)return;["retail","wedding"].forEach(k=>{for(const raw in (sd[k]||{})){const b=normBranch(raw),el=document.querySelector(`[data-mt="${k}|${b}"]`);if(el)el.value=sd[k][raw]}});tgMtPreview()}
   else if(a==="exportjson")tgDl("mocca_targets.json",JSON.stringify(TG,null,1),"application/json");
   else if(a==="exportcsv"){const o=[];["retail","wedding"].forEach(k=>BR.forEach(b=>Object.keys(TG[k][b]||{}).sort().forEach(d=>o.push({date:d,branch:b,dept:k,target:TG[k][b][d]}))));tgDl("mocca_targets.csv",csv(o,["date","branch","dept","target"]),"text/csv")}}
+async function tgPublish(btn){
+  if(!CONFIG.TARGET_SAVE_URL){notice("err","Saving for everyone is not set up yet: add the web app URL to <b>TARGET_SAVE_URL</b> in index.html.");window.scrollTo({top:0});return}
+  const rows=["retail","wedding"].flatMap(k=>Object.keys(TG[k]||{}).flatMap(b=>Object.keys(TG[k][b]).sort().map(d=>[d,b,k,TG[k][b][d]])));
+  if(!rows.length){notice("err","There are no targets to save.");return}
+  const pin=prompt("Enter the target PIN");if(!pin)return;btn.disabled=true;btn.textContent="Saving…";
+  try{const res=await fetch(CONFIG.TARGET_SAVE_URL,{method:"POST",body:JSON.stringify({pin,rows})}),j=await res.json();if(!j.ok)throw new Error(j.error);
+    try{localStorage.removeItem(TG_DIRTY)}catch(e){}notice("ok","Saved. Everyone sees these targets when they refresh.")}
+  catch(e){notice("err","Not saved: "+esc(e.message))}
+  btn.disabled=false;btn.textContent="Save for everyone";window.scrollTo({top:0})}
 function tgImport(file){const fr=new FileReader();fr.onload=()=>{try{const t=String(fr.result);let n=0;
     if(/\.json$/i.test(file.name)){const o=JSON.parse(t);const before=JSON.stringify(TG);tgMerge(o);n=1}
     else{const g=parseCSV(t),h=g[0].map(x=>norm(x)),ix=k=>h.indexOf(k);const iD=ix("DATE"),iB=ix("BRANCH"),iK=ix("DEPT")>=0?ix("DEPT"):ix("DEPARTMENT"),iT=ix("TARGET");
