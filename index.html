@@ -179,7 +179,7 @@ td.txt{text-align:left;font-weight:400;max-width:420px;white-space:normal}
 .heat td,.heat th{padding:0}
 .heat td.c{height:34px;min-width:58px;font-size:11.5px;font-weight:700;border:2px solid #fff;text-align:center;border-radius:6px}
 .heat td.rl{padding:0 10px;text-align:left;white-space:nowrap;font-size:12px}
-.heat th{background:transparent;position:static;padding:4px 2px;font-size:10px}
+.heat th{color:var(--grey);background:transparent;position:static;padding:4px 2px;font-size:10px}
 .cm td.c{font-size:13px}
 .ok{background:var(--green-l);color:var(--green)}.bl{background:var(--amber-l);color:var(--amber)}.ms{background:var(--red-l);color:var(--red)}
 .q{display:flex;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);align-items:flex-start}
@@ -514,7 +514,7 @@ function toISO(v){if(v==null||v==="")return null;if(v instanceof Date&&!isNaN(v)
   m=/^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);if(m)return`${m[3]}-${m[1].padStart(2,"0")}-${m[2].padStart(2,"0")}`;
   const d=new Date(s);return isNaN(d)?null:toISO(d)}
 function toTS(v){if(v==null||v==="")return 0;if(v instanceof Date)return+v;const d=new Date(String(v).replace(" ","T").replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/,"$3-$1-$2"));return isNaN(d)?(new Date(v)).getTime()||0:+d}
-function normBranch(v){let s=txt(v).toUpperCase().replace(/\(.*?\)/g,"").trim();if(!s)return"";if(CONFIG.ALIASES[s])return CONFIG.ALIASES[s];const hit=BR.find(b=>b===s||b.startsWith(s)||s.startsWith(b.slice(0,6)));return hit||s}
+function normBranch(v){let s=txt(v).toUpperCase().replace(/\(.*?\)/g,"").replace(/[^A-Z ]/g,"").replace(/ +/g," ").trim();if(!s)return"";if(CONFIG.ALIASES[s])return CONFIG.ALIASES[s];const hit=BR.find(b=>b===s||b.startsWith(s)||s.startsWith(b.slice(0,6)));return hit||s}
 
 /* ========================= data model ========================= */
 let RAW={retail:[],wedding:[]}, RET=[], WED=[], DQ={}, META={dates:[]};
@@ -715,8 +715,8 @@ function buildAlerts(){const A=[],d=ST.day;const sb=selBr();
   const add=(sev,dept,br,t,det)=>A.push({sev,dept,br,t,det});
   sb.forEach(b=>{
     const r=RET.find(x=>x.date===d&&x.br===b),w=WED.find(x=>x.date===d&&x.br===b);
-    if(!r)add("crit","Retail",b,"Retail DAR not submitted",`No retail report received for ${fmtD(d)}`);
-    if(!w)add("crit","Wedding",b,"Wedding DAR not submitted",`No wedding report received for ${fmtD(d)}`);
+    if(!r)add("crit","Retail",b,"Retail DAR not submitted",`No retail report dated ${fmtD(d)} · latest on file: ${fmtD(RET.filter(x=>x.br===b).map(x=>x.date).sort().pop())}`);
+    if(!w)add("crit","Wedding",b,"Wedding DAR not submitted",`No wedding report dated ${fmtD(d)} · latest on file: ${fmtD(WED.filter(x=>x.br===b).map(x=>x.date).sort().pop())}`);
     else if(w.fill===0)add("warn","Wedding",b,"Wedding DAR submitted blank",`Entry exists for ${fmtD(d)} but has no numbers`);
     if(r){
       const prev=RET.filter(x=>x.br===b&&x.date<d&&x.sales).slice(-3);
@@ -1335,7 +1335,17 @@ function tgMerge(o){if(!o)return;["retail","wedding"].forEach(k=>{const s=o[k];i
 (function tgLoad(){let s=null;try{s=localStorage.getItem(TG_KEY)}catch(e){}
   if(s){try{tgMerge(JSON.parse(s));return}catch(e){}}
   tgMerge(TARGETS_SEED)})();
-const tgSave=()=>{try{localStorage.setItem(TG_KEY,JSON.stringify(TG))}catch(e){}};
+const TG_DIRTY="mocca_tg_unpublished";
+const tgSave=(user=true)=>{try{localStorage.setItem(TG_KEY,JSON.stringify(TG));if(user)localStorage.setItem(TG_DIRTY,"1")}catch(e){}};
+const tgSig=o=>["retail","wedding"].flatMap(k=>Object.keys(o[k]||{}).flatMap(b=>Object.entries(o[k][b]).map(([d,v])=>[k,b,d,v].join("|")))).sort().join(";");
+/* Shared targets: tab TARGETS with columns date, branch, dept, target (same as Export CSV). */
+async function tgFromSheet(id){try{const rows=gvToObjs(await jsonp(id,"TARGETS")),sh={retail:{},wedding:{}};let n=0;
+  rows.forEach(o=>{const g=rowGetter(o),d=toISO(g("DATE")),b=normBranch(g("BRANCH")),dp=txt(g("DEPT","DEPARTMENT")),v=tgNum(g("TARGET"));
+    if(!d||!BR.includes(b)||!/retail|wedding/i.test(dp)||!v)return;const k=/wed/i.test(dp)?"wedding":"retail";(sh[k][b]=sh[k][b]||{})[d]=v;n++});
+  return n?sh:null}catch(e){return null}}
+function tgApplyShared(sh){if(!sh)return"";let dirty=false;try{dirty=!!localStorage.getItem(TG_DIRTY)}catch(e){}
+  if(dirty&&tgSig(sh)!==tgSig(TG))return'This browser has target changes that others cannot see yet. Use <b>Targets → Set targets → Export CSV</b> and import it into the sheet\'s <b>TARGETS</b> tab. <button onclick="try{localStorage.removeItem(TG_DIRTY)}catch(e){};loadLive()">Discard mine, use the sheet</button>';
+  TG=sh;try{localStorage.removeItem(TG_DIRTY);localStorage.setItem(TG_KEY,JSON.stringify(TG))}catch(e){}return""}
 const tgAny=()=>["retail","wedding"].some(k=>Object.values(TG[k]||{}).some(o=>Object.keys(o).length));
 const tgGet=(k,b,d)=>{const v=TG[k]&&TG[k][b]&&TG[k][b][d];return v>0?v:0};
 function tgSet(k,b,d,v){TG[k]=TG[k]||{};TG[k][b]=TG[k][b]||{};if(v>0)TG[k][b][d]=v;else delete TG[k][b][d]}
@@ -1359,7 +1369,7 @@ function tgMonthlyApply(m,dept,b,total,scope){const days=eachDay(m,monthEndISO(m
 function tgSeedMonthly(){let changed=false;for(const mo in MONTHLY_SEED){let flag=null;try{flag=localStorage.getItem("mocca_tg_seeded_"+mo)}catch(e){}if(flag)continue;
   ["retail","wedding"].forEach(k=>{const sd=MONTHLY_SEED[mo][k]||{};for(const raw in sd){const b=normBranch(raw);if(!BR.includes(b))continue;const m=mo+"-01";if(sum(eachDay(m,monthEndISO(m)),d=>tgGet(k,b,d))>0)continue;tgMonthlyApply(m,k,b,sd[raw],"all");changed=true}});
   try{localStorage.setItem("mocca_tg_seeded_"+mo,"1")}catch(e){}}
-  if(changed)tgSave()}
+  if(changed)tgSave(false)}
 const tgCut=()=>ST.to<META.max?ST.to:META.max;
 tgSeedMonthly();
 /* achievement counts only days that have a target for that branch/department */
@@ -1638,8 +1648,9 @@ function ingest(raw,label,kind){RAW=raw;buildModel(raw);
 let timer=null;
 async function loadLive(){const id=sheetId($("#linkIn").value||lsGet()||CONFIG.DEFAULT_SHEET_LINK);if(!id){notice("err","Paste a valid Google Sheet link (docs.google.com/spreadsheets/d/…) first.");return}
   setLive("snap","● Loading live data…");notice("","");
-  try{const [r,w]=await Promise.all([fetchTab(id,CONFIG.RETAIL_TAB),fetchTab(id,CONFIG.WEDDING_TAB)]);if(!r.length&&!w.length)throw new Error("Tabs are empty");
-    lsSet($("#linkIn").value||lsGet());ingest({retail:r,wedding:w},"● Live · updated "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),"live");
+  try{const [r,w,sh]=await Promise.all([fetchTab(id,CONFIG.RETAIL_TAB),fetchTab(id,CONFIG.WEDDING_TAB),tgFromSheet(id)]);if(!r.length&&!w.length)throw new Error("Tabs are empty");
+    lsSet($("#linkIn").value||lsGet());const tgMsg=tgApplyShared(sh);ingest({retail:r,wedding:w},"● Live · updated "+new Date().toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),"live");
+    const warn=[tgMsg,DQ.unknownBr.length?"Rows skipped because the branch name is not recognised: <b>"+DQ.unknownBr.map(esc).join(", ")+"</b>":""].filter(Boolean);if(warn.length)notice("demo",warn.join("<br>"));
     clearInterval(timer);if(CONFIG.AUTO_REFRESH_MINUTES>0)timer=setInterval(loadLive,CONFIG.AUTO_REFRESH_MINUTES*6e4)}
   catch(e){setLive("err","● Live load failed"+(hasSnap()?" — showing snapshot":""));notice("err",`Could not read the sheet (${esc(e.message)}). Check that <b>Share → Anyone with the link → Viewer</b> is on, that the file is a native Google Sheet (not an uploaded .xlsx) and that tabs <b>${CONFIG.RETAIL_TAB}</b> / <b>${CONFIG.WEDDING_TAB}</b> exist. You can also use <b>Upload .xlsx / .csv</b>.`);if(!RET.length&&!WED.length&&hasSnap())ingest(SNAPSHOT,snapLabel(),"snap")}}
 function loadXlsx(file){const done=(raw,l)=>{ingest(raw,"● File · "+esc(file.name),"snap");notice("ok",l)};
