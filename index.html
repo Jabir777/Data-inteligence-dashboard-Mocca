@@ -455,7 +455,7 @@ const SNAPSHOT={"retail":[],"wedding":[],"asOf":null};
 const CONFIG={
   DEFAULT_SHEET_LINK:"https://docs.google.com/spreadsheets/d/15yhsnzcH2Ogl0aW-W7RDFmV6XwtTs2AFaUNeXjJMa7M/edit?usp=sharing",
   RETAIL_GID:"",WEDDING_GID:"",   // optional: numeric gid from the sheet URL (#gid=123) so the Sheet page can open each tab directly
-  TARGET_SAVE_URL:"",            // paste the Apps Script web app URL (ends in /exec) between the quotes
+  TARGET_SAVE_URL:"https://script.google.com/macros/s/AKfycbzcC5fXlFFOAtCy6iQ7ABf44wo0N3EpKdZ89IS6-K-T5ZjayLgTp15MgY-3drKIc1gW/exec",            // paste the Apps Script web app URL (ends in /exec) between the quotes
   RETAIL_TAB:"RETAIL_DAR",
   WEDDING_TAB:"WEDDING_DAR",
   AUTO_REFRESH_MINUTES:5,
@@ -1602,7 +1602,7 @@ async function tgPublish(btn){
   if(!CONFIG.TARGET_SAVE_URL){notice("err","Saving for everyone is not set up yet: add the web app URL to <b>TARGET_SAVE_URL</b> in index.html.");window.scrollTo({top:0});return}
   const rows=["retail","wedding"].flatMap(k=>Object.keys(TG[k]||{}).flatMap(b=>Object.keys(TG[k][b]).sort().map(d=>[d,b,k,TG[k][b][d]])));
   if(!rows.length){notice("err","There are no targets to save.");return}
-  const pin=prompt("Enter the target PIN");if(!pin)return;btn.disabled=true;btn.textContent="Saving…";
+  const pin=(prompt("Enter the target PIN")||"").trim();if(!pin)return;btn.disabled=true;btn.textContent="Saving…";
   try{const res=await fetch(CONFIG.TARGET_SAVE_URL,{method:"POST",body:JSON.stringify({pin,rows})}),j=await res.json();if(!j.ok)throw new Error(j.error);
     try{localStorage.removeItem(TG_DIRTY)}catch(e){}notice("ok","Saved. Everyone sees these targets when they refresh.")}
   catch(e){notice("err","Not saved: "+esc(e.message))}
